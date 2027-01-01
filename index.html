@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I love you, in flowers · sodaxiu</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans Khmer", sans-serif;
+  }
+  canvas { display: block; }
+  #replay {
+    position: fixed;
+    left: 12px;
+    top: 12px;
+    z-index: 10;
+    background: rgba(28, 10, 15, 0.85);
+    color: #ffc9bd;
+    border: 1px solid #5c2834;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }
+  #replay:hover { background: #36141e; }
+  #credit {
+    position: fixed;
+    right: 12px;
+    bottom: 10px;
+    z-index: 10;
+    color: #ffe4dc;
+    font-size: 12px;
+    opacity: .6;
+    letter-spacing: 0.3px;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<button id="replay">🌺 Play again</button>
+<div id="credit">made by sodaxiu</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const TAU = Math.PI * 2;
+function rand(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const R = rand(7), vary = k => 1 + (R() - .5) * 2 * k;
+const ring = (n, shift = 0) => [...Array(n)].map((_, i) => (i + shift) / n * TAU);
+
+const PHRASES = [
+  "I love you", "Anh yêu em", "Em yêu anh", "사랑해", "愛してる", "我爱你",
+  "Je t'aime", "Te amo", "Ich liebe dich", "Ti amo", "Eu te amo", "Я тебя люблю",
+  "Ik hou van jou", "Jag älskar dig", "Jeg elsker deg", "Jeg elsker dig", "Rakastan sinua",
+  "Kocham cię", "Miluji tě", "Szeretlek", "Te iubesc", "Σ' αγαπώ", "Seni seviyorum",
+  "أحبك", "אני אוהב אותך", "मैं तुमसे प्यार करता हूँ", "আমি তোমায় ভালোবাসি", "ฉันรักคุณ",
+  "Aku cinta kamu", "Mahal kita", "Saya cintakan awak", "ខ្ញុំស្រឡាញ់អ្នក", "ຂ້ອຍຮັກເຈົ້າ",
+  "မင်းကိုချစ်တယ်", "Ми чамд хайртай", "Қошқар", "Мен сені сүйемін", "Сені жақсы көремін",
+  "Я тебе кохаю", "Я цябе кахаю", "Обичам те", "Volim te", "Ljubim te", "Të dua",
+  "Aš tave myliu", "Es tevi mīlu", "Ma armastan sind", "Ég elska tig", "Is breá liom tú",
+  "Rwy'n dy garu di", "Tha gaol agam ort", "T'estimo", "Maite zaitut", "Ámote",
+  "Ek is lief vir jou", "Ngiyakuthanda", "Ndinokuda", "Nakupenda", "Ina son ki",
+  "Mo nifẹ rẹ", "Mwen renmen ou", "Te quiero", "Mi amas vin", "Amo te",
+  "Ua aloha au iā ʻoe", "Kei te aroha au ki a koe", "Ti voglio bene", "Aim'te",
+  "Mən səni sevirəm", "მიყვარხარ", "Ես քեզ սիրում եմ", "دوستت دارم", "زه تا سره مینه لرم",
+  "میں تم سے پیار کرتا ہوں", "म तिमीलाई माया गर्छु", "म तपाईंलाई माया गर्छु", "මම ඔයාට ආදරෙයි",
+  "હું તને પ્રેમ કરું છું", "मी तुझ्यावर प्रेम करतो", "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ", "நான் உன்னை காதலிக்கிறேன்",
+  "నేను నిన్ను ప్రేమిస్తున్నాను", "ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ", "ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു", "ମୋତେ ତୁମେ ଭଲ ଲାଗ",
+  "Anh thương em", "Mãi yêu em", "Yêu bạn nhiều", "Forever yours", "Always & forever"
+];
+
+function createPhraseAtlas() {
+  const cols = 8, rows = Math.ceil(PHRASES.length / cols);
+  const cellW = 256, cellH = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * cellW;
+  canvas.height = rows * cellH;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  PHRASES.forEach((txt, i) => {
+    const cx = (i % cols) * cellW + cellW / 2;
+    const cy = Math.floor(i / cols) * cellH + cellH / 2;
+    ctx.fillText(txt, cx, cy, cellW - 14);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return { tex, cols, rows, count: PHRASES.length };
+}
+
+const LILY = [
+  ...ring(6).map(a => [a, .04, 0, 1.05 * vary(.08), .17, .75, -1.5, 0]),
+  ...ring(6, .5).map(a => [a, .03, .03, .72 * vary(.08), .12, 1.05, -1.1, 0]),
+];
+const LILY_THREADS = ring(7, .2).map(a => [a, .03, .05, 1.05 * vary(.12), .014, 1.2, -.45, 1]);
+const PETALS = [
+  ...ring(22).map(a => [a, .22, 0, .78 * vary(.06), .095, .05, .55, 0]),
+  ...ring(20, .5).map(a => [a, .22, .04, .66 * vary(.06), .085, .42, .5, 0]),
+  ...ring(18, .2).map(a => [a, .21, .07, .46 * vary(.06), .065, .85, .4, 0]),
+];
+const CROWN = [
+  ...ring(46).map(a => [a, .27, .06, 1.05 * vary(.13), .0052, 1.02, .30, 1]),
+  ...ring(40, .5).map(a => [a, .23, .06, 1.22 * vary(.13), .0052, 1.24, .18, 1]),
+];
+
+function build(list, steps) {
+  const pos = [], info = [], index = [];
+  list.forEach(([angle, r0, z0, length, width, tilt, curl, thread], id) => {
+    const ca = Math.cos(angle), sa = Math.sin(angle), first = pos.length / 3;
+    let r = r0, z = z0;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, a = tilt + curl * t;
+      if (i) { r += Math.cos(a) * length / steps; z += Math.sin(a) * length / steps; }
+      const w = thread ? width * (1 - .5 * t) : width * Math.pow(Math.sin(Math.PI * (.1 + t * .885)), .75);
+      for (const u of [-1, 0, 1]) {
+        const side = u * w;
+        pos.push(r * ca - side * sa, r * sa + side * ca, z + Math.abs(u) * w * .38);
+        info.push(t, u, (id * .61803) % 1);
+      }
+    }
+    for (let i = 0; i < steps; i++) for (let j = 0; j < 2; j++) {
+      const q = first + i * 3 + j;
+      index.push(q, q + 1, q + 3, q + 1, q + 4, q + 3);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3));
+  g.setIndex(index);
+  return g;
+}
+
+const vertexShader = `
+attribute vec3 info, tint; attribute float order;
+uniform float time, sway, light;
+varying vec3 v, c, q; varying float lit;
+void main() {
+  v = info; c = tint;
+  vec3 p = position;
+  float a = time * .9 + order * 30. + fract(tint.x * 13.) * 6.28;
+  p.xy += vec2(sin(a), cos(a)) * sway * info.x * info.x;
+  lit = smoothstep(0., .2, light * 1.2 - order);
+  vec4 e = viewMatrix * modelMatrix * instanceMatrix * vec4(p, 1.);
+  q = e.xyz; gl_Position = projectionMatrix * e;
+}`;
+const fragmentShader = `
+uniform vec3 s0, s1, s2; uniform float edge, gain;
+varying vec3 v, c, q; varying float lit;
+void main() {
+  vec3 n = cross(dFdx(q), dFdy(q)); n /= max(length(n), 1e-12);
+  float facing = abs(dot(n, normalize(-q)));
+  vec3 s = mix(mix(s0, s1, smoothstep(0., .5, v.x)), s2, smoothstep(.5, 1., v.x));
+  vec3 o = s * c * (.42 + .58 * facing) * (.78 + .44 * v.z);
+  o *= 1. - .16 * (.5 + .5 * sin(v.y * 26. + v.x * 3.));
+  o += edge * s * c * smoothstep(.78, 1., abs(v.y));
+  o *= mix(.02, 1., lit) + 1.1 * lit * (1. - lit);
+  gl_FragColor = vec4(clamp(o * gain, 0., 12.), 1.);
+}`;
+
+function cluster(list, steps, colours, items, { edge = .5, sway = .04 } = {}) {
+  const colour = c => new THREE.Vector3(...c), u = value => ({ value });
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, vertexShader, fragmentShader,
+    uniforms: { time: u(0), light: u(9), gain: u(1), sway: u(sway), edge: u(edge), s0: u(colour(colours[0])), s1: u(colour(colours[1])), s2: u(colour(colours[2])) },
+  });
+  const geometry = build(list, steps), mesh = new THREE.InstancedMesh(geometry, material, items.length);
+  const M = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+  const tint = [], order = [];
+  items.forEach((it, i) => {
+    Z.set(...it.n).normalize();
+    X.set(Math.cos(i * 2.39996), Math.sin(i * 2.39996), .3);
+    X.addScaledVector(Z, -X.dot(Z)).normalize();
+    Y.crossVectors(Z, X);
+    M.makeBasis(X.multiplyScalar(it.s), Y.multiplyScalar(it.s), Z.multiplyScalar(it.s)).setPosition(...it.p);
+    mesh.setMatrixAt(i, M);
+    tint.push(it.k, it.k, it.k); order.push(it.d ?? 0);
+  });
+  geometry.setAttribute('tint', new THREE.InstancedBufferAttribute(new Float32Array(tint), 3));
+  geometry.setAttribute('order', new THREE.InstancedBufferAttribute(new Float32Array(order), 1));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function createTextFlower() {
+  const atlas = createPhraseAtlas();
+  const TOTAL = 2600;
+  const r = rand(42);
+
+  const geo = new THREE.PlaneGeometry(0.62, 0.12);
+  const cellUV = new Float32Array(TOTAL * 2);
+  const colorAttr = new Float32Array(TOTAL * 3);
+  const startPos = new Float32Array(TOTAL * 3);
+  const targetPos = new Float32Array(TOTAL * 3);
+  const delays = new Float32Array(TOTAL);
+
+  const colPalette = [
+    new THREE.Color('#ff5d78'),
+    new THREE.Color('#ff9db0'),
+    new THREE.Color('#ffd6c9'),
+    new THREE.Color('#ff2e55'),
+    new THREE.Color('#ffe89e'),
+  ];
+
+  for (let i = 0; i < TOTAL; i++) {
+    const idx = i % atlas.count;
+    cellUV[i * 2] = (idx % atlas.cols) / atlas.cols;
+    cellUV[i * 2 + 1] = 1 - (Math.floor(idx / atlas.cols) + 1) / atlas.rows;
+
+    const sa = r() * TAU;
+    const sr = 3.5 + r() * 7.5;
+    startPos[i * 3] = Math.cos(sa) * sr;
+    startPos[i * 3 + 1] = (r() - 0.5) * 9.0 - 1.5;
+    startPos[i * 3 + 2] = Math.sin(sa) * sr;
+
+    let x, y, z, col;
+    const part = r();
+    if (part < 0.75) {
+      const layer = Math.floor(r() * 3);
+      const petalCount = layer === 0 ? 10 : layer === 1 ? 8 : 6;
+      const a = r() * TAU;
+      const u = r();
+      const wave = 0.72 + 0.28 * Math.cos(petalCount * a + layer * 0.7);
+      const rad = (0.35 + u * (1.85 - layer * 0.35)) * wave;
+      const cup = Math.pow(u, 1.55) * (0.9 + layer * 0.38) - 0.25;
+      x = Math.cos(a) * rad;
+      y = cup + 0.3;
+      z = Math.sin(a) * rad;
+      col = layer === 2 ? colPalette[2] : (r() < 0.35 ? colPalette[1] : colPalette[0]);
+    } else if (part < 0.90) {
+      const a = r() * TAU;
+      const rad = Math.sqrt(r()) * 0.45;
+      x = Math.cos(a) * rad;
+      y = 0.2 + r() * 0.55;
+      z = Math.sin(a) * rad;
+      col = colPalette[4];
+    } else {
+      const h = r();
+      const a = r() * TAU;
+      const rad = 0.06 + 0.08 * r();
+      x = Math.cos(a) * rad + Math.sin(h * 3.0) * 0.14;
+      y = -0.15 - h * 5.2;
+      z = Math.sin(a) * rad;
+      col = colPalette[3];
+    }
+    targetPos[i * 3] = x;
+    targetPos[i * 3 + 1] = y;
+    targetPos[i * 3 + 2] = z;
+
+    colorAttr[i * 3] = col.r;
+    colorAttr[i * 3 + 1] = col.g;
+    colorAttr[i * 3 + 2] = col.b;
+    delays[i] = r() * 0.38;
+  }
+
+  geo.setAttribute('aCellUV', new THREE.InstancedBufferAttribute(cellUV, 2));
+  geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(colorAttr, 3));
+  geo.setAttribute('aStart', new THREE.InstancedBufferAttribute(startPos, 3));
+  geo.setAttribute('aTarget', new THREE.InstancedBufferAttribute(targetPos, 3));
+  geo.setAttribute('aDelay', new THREE.InstancedBufferAttribute(delays, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uMap: { value: atlas.tex },
+      uCellSize: { value: new THREE.Vector2(1 / atlas.cols, 1 / atlas.rows) },
+      uProgress: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      attribute vec2 aCellUV;
+      attribute vec3 aColor;
+      attribute vec3 aStart;
+      attribute vec3 aTarget;
+      attribute float aDelay;
+      uniform float uProgress;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        float p = clamp((uProgress - aDelay) / (1.0 - aDelay), 0.0, 1.0);
+        float ease = p * p * (3.0 - 2.0 * p);
+        vec3 center = mix(aStart, aTarget, ease);
+        center.y += sin(uTime * 1.1 + aDelay * 18.0) * 0.04;
+        center.x += cos(uTime * 0.8 + aDelay * 24.0) * 0.03;
+
+        vec4 mv = modelViewMatrix * vec4(center, 1.0);
+        float scale = mix(0.7, 1.0, ease);
+        mv.xy += position.xy * scale;
+        gl_Position = projectionMatrix * mv;
+
+        vUv = aCellUV + uv * vec2(${(1 / atlas.cols).toFixed(6)}, ${(1 / atlas.rows).toFixed(6)});
+        vColor = aColor;
+        vAlpha = smoothstep(0.0, 0.25, p) * (0.45 + 0.55 * ease);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float a = tex.a * vAlpha;
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(vColor * 1.45, a);
+      }
+    `
+  });
+
+  const mesh = new THREE.InstancedMesh(geo, mat, TOTAL);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+const SECONDS = 16;
+const GLOW = .42;
+const COLOURS = {
+  glow: [[.70, .07, .07], [1.45, .62, .46], [2.3, 1.70, 1.35]],
+  gold: [[.9, .25, .18],  [1.7, 1.05, .75], [2.4, 1.9, 1.4]],
+  red:  [[.10, .004, .018], [.62, .022, .055], [1.25, .16, .14]],
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .88;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(.006, .001, .003);
+const camera = new THREE.PerspectiveCamera(42, 1, .05, 80);
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), GLOW, .72, .58));
+composer.addPass(new OutputPass());
+
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+
+function glowingCore() {
+  const g = new THREE.Group();
+  const one = [{ p: [0, 0.15, 0], n: [0, 1, 0], s: .72, k: 1 }];
+  g.add(
+    cluster(PETALS, 12, COLOURS.glow, one, { edge: .85, sway: .03 }),
+    cluster(CROWN, 10, COLOURS.gold, one, { edge: 0, sway: .035 })
+  );
+  return g;
+}
+
+function wayDown() {
+  const r = rand(12), items = [];
+  for (let i = 0; i < 600; i++) {
+    const f = r(), a = r() * TAU, far = .6 + 2.2 * Math.pow(f, .65);
+    items.push({
+      p: [Math.cos(a) * far, -.4 - f * 7, Math.sin(a) * far],
+      n: [-Math.cos(a), .8, -Math.sin(a)],
+      s: .09 + .14 * r(),
+      k: .45 * (1 - f) + .08
+    });
+  }
+  const g = new THREE.Group();
+  g.add(cluster(LILY, 5, COLOURS.red, items), cluster(LILY_THREADS, 4, COLOURS.gold, items, { edge: 0 }));
+  return g;
+}
+
+const coreFlower = glowingCore();
+const textFlower = createTextFlower();
+const shaft = wayDown();
+scene.add(coreFlower, textFlower, shaft);
+
+let start = performance.now();
+document.getElementById('replay').onclick = () => { start = performance.now(); };
+
+const smooth = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+function draw(seconds) {
+  const t = (seconds % SECONDS) / SECONDS;
+  const morph = smooth(0.0, 0.42, t);
+  textFlower.material.uniforms.uProgress.value = morph;
+  textFlower.material.uniforms.uTime.value = seconds;
+
+  coreFlower.children.forEach(m => { m.material.uniforms.time.value = seconds; });
+  shaft.children.forEach(m => { m.material.uniforms.time.value = seconds; });
+
+  coreFlower.rotation.y = seconds * 0.14;
+  textFlower.rotation.y = seconds * 0.12;
+  shaft.rotation.y = -seconds * 0.06;
+
+  const dive = smooth(0.62, 0.92, t);
+  const angle = seconds * 0.22;
+  const dist = THREE.MathUtils.lerp(6.8, 1.35, dive);
+  const height = THREE.MathUtils.lerp(2.4, 2.9, Math.sin(t * Math.PI)) * (1 - dive * 0.35);
+  camera.position.set(Math.sin(angle) * dist, height, Math.cos(angle) * dist);
+  camera.lookAt(0, THREE.MathUtils.lerp(0.1, 0.4, dive), 0);
+
+  composer.render();
+}
+
+renderer.setAnimationLoop(() => { draw((performance.now() - start) / 1000); });
+</script>
+</body>
+</html>
