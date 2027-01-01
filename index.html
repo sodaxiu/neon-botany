@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Botany — Voxel Mosaic Bouquet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #05070c;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      touch-action: manipulation;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 5px;
+      width: calc(100% - 14px); max-width: 620px; z-index: 20;
+    }
+    .hud button {
+      background: rgba(10, 15, 24, 0.82); color: #dceeff;
+      border: 1px solid rgba(130, 200, 255, 0.26); border-radius: 999px;
+      padding: 5px 10px; font: 500 10.5px/1 ui-monospace, monospace;
+      cursor: pointer; backdrop-filter: blur(6px);
+    }
+    .hud button.active {
+      background: rgba(65, 150, 235, 0.35);
+      border-color: rgba(175, 235, 255, 0.9); color: #fff;
+    }
+    .code-panel {
+      position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+      width: min(680px, calc(100% - 16px)); height: min(33vh, 250px);
+      background: rgba(6, 9, 15, 0.92);
+      border-top: 1px solid rgba(140, 195, 255, 0.22);
+      border-radius: 10px; overflow: hidden;
+      display: flex; flex-direction: column; z-index: 15;
+    }
+    .code-panel.hidden { display: none; }
+    .code-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 10px; font-size: 10px; color: #9db6cf;
+      background: rgba(16, 22, 34, 0.95);
+    }
+    .code-body {
+      flex: 1; padding: 8px 10px; overflow-y: auto;
+      font-size: 10.5px; line-height: 1.42; color: #cfe3f8;
+      white-space: pre;
+    }
+    .kw { color: #ff7b72; } .fn { color: #d2a8ff; } .num { color: #79c0ff; } .cm { color: #6e7d91; }
+    .sig-wrap {
+      position: fixed; right: 14px; bottom: calc(min(33vh, 250px) + 16px);
+      width: 185px; height: 48px; pointer-events: none; z-index: 18;
+      filter: drop-shadow(0 0 8px rgba(140, 225, 255, 0.45));
+    }
+    .sig-wrap.lowered { bottom: 12px; }
+    .sig-text {
+      font-family: "Brush Script MT", "Segoe Script", cursive;
+      font-size: 26px; font-style: italic; fill: none; stroke: #e8f6ff;
+      stroke-width: 1.2; stroke-dasharray: 520; stroke-dashoffset: 520;
+    }
+    .sig-line {
+      fill: none; stroke: #e8f6ff; stroke-width: 2; stroke-linecap: round;
+      stroke-dasharray: 300; stroke-dashoffset: 300;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <button id="btnAuto" class="active">Auto Zoom</button>
+    <button id="btnFull">Toàn cảnh</button>
+    <button id="btnLily">Hoa ly</button>
+    <button id="btnRose">Hoa hồng</button>
+    <button id="btnCode" class="active">Code: Bật</button>
+    <button id="btnReplay">Phát lại</button>
+  </div>
+
+  <canvas id="scene"></canvas>
+
+  <div class="sig-wrap" id="sigWrap" aria-hidden="true">
+    <svg viewBox="0 0 260 68" width="100%" height="100%">
+      <path id="sigLine" class="sig-line" d="M 16 56 C 85 50, 170 48, 244 54" />
+      <text id="sigText" class="sig-text" x="20" y="40">Trần Văn Quang</text>
+    </svg>
+  </div>
+
+  <div class="code-panel" id="codePanel">
+    <div class="code-bar">
+      <span>bouquet_voxel.py</span>
+      <span id="codeLn">Ln 315</span>
+    </div>
+    <div class="code-body" id="codeBody"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const codePanel = document.getElementById("codePanel");
+    const codeBody = document.getElementById("codeBody");
+    const codeLn = document.getElementById("codeLn");
+    const sigWrap = document.getElementById("sigWrap");
+    const sigText = document.getElementById("sigText");
+    const sigLine = document.getElementById("sigLine");
+
+    const CODE_TEXT = `for layer, (center, turns, gap) in enumerate([(0.2, 6, 0.04), (0.75, 9, 0.03)]):
+    u = np.linspace(0, 1, 48)
+    theta = u * np.pi * 2 * turns
+    r = np.sqrt(u) * radius
+    fold = np.sin(theta * 5 + u * 7.2) * 0.045
+    curl = (u ** 1.35) * radius * 0.62
+    grid = np.stack([r * np.cos(theta), r * np.sin(theta), -curl + fold], axis=-1)
+    tone = 0.25 + 0.75 * (1 - u) + 0.15 * np.cos(theta * 15)
+    color = mix(ROSE_DARK, ROSE_LIGHT, np.clip(tone, 0, 1))
+    order = spread_order(grid.shape[0])
+    for idx in order:
+        points.add(grid[idx], color[idx], normal=compute_normal(grid, idx))
+
+def build_lily_heads(centers, scales, spots=True):
+    for (cx, cy, cz), sc in zip(centers, scales):
+        for p in range(6):
+            angle = p * (np.pi / 3) - np.pi / 2
+            for u_i in range(28):
+                u = u_i / 27
+                w = np.sin((u ** 0.72) * np.pi) * 0.30 * sc
+                arch = np.sin(u * np.pi * 0.92) * 0.28 * sc - (u ** 2) * 0.14 * sc
+                freckle = 0.55 if (spots and u < 0.58 and ((p * 17 + u_i * 7) % 11 == 0)) else 1.0
+                emit_voxel(cx, cy, cz, angle, u * sc, w, arch, freckle)
+
+def build_wrapper_and_bow():
+    # Lớp giấy kem gấp nếp + dải ruy băng hồng nhạt
+    for y in np.linspace(-0.08, 0.66, 46):
+        half_w = 0.11 + ((y + 0.08) / 0.74) * 0.50
+        pleat = np.sin(y * 38) * 0.025
+        emit_ribbon_row(y, half_w, pleat, shade=0.72 + 0.28 * np.cos(y * 18))`;
+
+    let w = 0, h = 0, dpr = 1;
+    let startTime = performance.now();
+    let camMode = "auto", showCode = true;
+    let voxels = [];
+    let lastCodeChars = -1;
+
+    const LIGHT_DIR = (() => {
+      const v = [0.42, -0.68, 0.60];
+      const len = Math.hypot(...v);
+      return v.map(x => x / len);
+    })();
+
+    function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+    function smoothstep(a, b, x) { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function mixRGB(a, b, t) {
+      t = clamp01(t);
+      return [Math.round(lerp(a[0], b[0], t)), Math.round(lerp(a[1], b[1], t)), Math.round(lerp(a[2], b[2], t))];
+    }
+    function hash3(x, y, z) {
+      const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+      return n - Math.floor(n);
+    }
+
+    function shadeVoxel(baseRGB, normal, ao = 1.0, rim = 0.0) {
+      const nl = Math.hypot(...normal) || 1;
+      const nx = normal[0] / nl, ny = normal[1] / nl, nz = normal[2] / nl;
+      const diff = clamp01(nx * LIGHT_DIR[0] + ny * LIGHT_DIR[1] + nz * LIGHT_DIR[2]);
+      const spec = Math.pow(clamp01(nz * 0.7 + diff * 0.5), 14) * 0.28;
+      const light = (0.34 + diff * 0.78) * ao + rim * 0.16;
+      return [
+        Math.min(255, Math.round(baseRGB[0] * light + spec * 255)),
+        Math.min(255, Math.round(baseRGB[1] * light + spec * 240)),
+        Math.min(255, Math.round(baseRGB[2] * light + spec * 255))
+      ];
+    }
+
+    function addVoxel(x, y, z, baseRGB, normal, delay, size = 0.014, ao = 1.0) {
+      const rim = clamp01(Math.hypot(x, y) * 1.1);
+      const col = shadeVoxel(baseRGB, normal, ao, rim);
+      voxels.push({ x, y, z, col, delay, size });
+    }
+
+    function buildRose(cx, cy, cz, radius, delay, toneSet) {
+      const [dark, mid, light] = toneSet;
+      const rings = 18;
+      for (let rIdx = 0; rIdx < rings; rIdx++) {
+        const u = rIdx / (rings - 1);
+        const rad = (0.02 + Math.pow(u, 0.78) * radius);
+        const steps = Math.max(14, Math.round(rad * 420));
+        const cupZ = cz - Math.pow(u, 1.3) * radius * 0.85;
+        for (let s = 0; s < steps; s++) {
+          const a = (s / steps) * Math.PI * 2 + u * 4.2;
+          const petalWave = Math.sin(a * 5 + u * 6.5) * 0.022 * u;
+          const x = cx + Math.cos(a) * (rad + petalWave);
+          const y = cy + Math.sin(a) * (rad + petalWave) * 0.84;
+          const z = cupZ + Math.cos(a * 5 + u * 4) * 0.018 * u;
+          const vein = 0.82 + 0.18 * Math.cos(a * 15);
+          const base = u < 0.45 ? mixRGB(light, mid, u / 0.45) : mixRGB(mid, dark, (u - 0.45) / 0.55);
+          const col = base.map(c => c * vein);
+          addVoxel(x, y, z, col, [Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.75], delay + u * 0.9, 0.0125, 0.88 + 0.12 * u);
+        }
+      }
+    }
+
+    function buildLily(cx, cy, cz, scale, delay, tint) {
+      const petals = 6;
+      for (let p = 0; p < petals; p++) {
+        const baseA = (p / petals) * Math.PI * 2 - Math.PI / 2;
+        const uSteps = 26;
+        for (let ui = 0; ui < uSteps; ui++) {
+          const u = ui / (uSteps - 1);
+          const len = u * 0.34 * scale;
+          const wid = Math.sin(Math.pow(u, 0.7) * Math.PI) * 0.115 * scale;
+          const archZ = Math.sin(u * Math.PI * 0.92) * 0.10 * scale - u * u * 0.055 * scale;
+          const vSteps = Math.max(5, Math.round(wid * 280));
+          for (let vi = -vSteps; vi <= vSteps; vi++) {
+            const v = vSteps ? vi / vSteps : 0;
+            const px = len, py = v * wid;
+            const x = cx + px * Math.cos(baseA) - py * Math.sin(baseA);
+            const y = cy + (px * Math.sin(baseA) + py * Math.cos(baseA)) * 0.88;
+            const z = cz + archZ - Math.abs(v) * 0.02 * scale;
+            const edgeFade = 1 - Math.abs(v) * 0.25;
+            const stripe = 0.86 + 0.14 * Math.cos(v * Math.PI * 3);
+            let base = mixRGB(tint, [255, 245, 250], Math.pow(u, 0.85) * 0.78);
+            if (u < 0.52 && Math.abs(v) < 0.55 && hash3(p * 13 + ui, vi, scale * 10) > 0.84) {
+              base = [110, 26, 52]; // đốm phấn đặc trưng của hoa ly hồng
+            }
+            const n = [Math.cos(baseA) * 0.35 + v * 0.25, Math.sin(baseA) * 0.35, 0.88];
+            addVoxel(x, y, z, base.map(c => c * stripe), n, delay + u * 0.75, 0.0115, edgeFade);
+          }
+        }
+        // Nhụy hoa ly
+        for (let t = 0; t < 14; t++) {
+          const frac = t / 13;
+          const sa = baseA + 0.24;
+          const d = frac * 0.14 * scale;
+          const sx = cx + Math.cos(sa) * d;
+          const sy = cy + Math.sin(sa) * d * 0.85;
+          const sz = cz + 0.06 * scale + Math.sin(frac * Math.PI) * 0.04 * scale;
+          const isTip = frac > 0.82;
+          addVoxel(sx, sy, sz, isTip ? [232, 162, 58] : [235, 245, 220], [0, 0, 1], delay + 0.5 + frac * 0.4, isTip ? 0.013 : 0.008);
+        }
+      }
+    }
+
+    function buildWrapperAndBow() {
+      // Giấy gói xếp nếp hai bên + ruy băng
+      for (let yi = 0; yi < 44; yi++) {
+        const t = yi / 43;
+        const y = lerp(-0.04, 0.64, t);
+        const halfW = lerp(0.09, 0.56, Math.pow(t, 0.78));
+        const steps = Math.round(halfW * 165);
+        for (let xi = -steps; xi <= steps; xi++) {
+          const u = xi / Math.max(1, steps);
+          const pleat = Math.sin(u * 26 + t * 5) * 0.018;
+          const x = u * halfW;
+          const z = -0.18 + pleat - Math.abs(u) * 0.06;
+          const shade = 0.72 + 0.28 * Math.cos(u * 14);
+          const base = mixRGB([165, 178, 196], [244, 246, 252], clamp01(0.45 + Math.abs(u) * 0.55));
+          addVoxel(x, y, z, base.map(c => c * shade), [u * 0.6, 0.1, 0.8], 0.4 + t * 0.9, 0.013, 0.85);
+        }
+      }
+      // Nơ ruy băng hồng nhạt ở eo bó hoa
+      for (let i = 0; i < 260; i++) {
+        const a = (i / 260) * Math.PI * 2;
+        const loop = Math.abs(Math.sin(a * 2));
+        const x = Math.cos(a) * (0.03 + loop * 0.15);
+        const y = 0.44 + Math.sin(a) * 0.042;
+        const z = 0.05 + Math.cos(a * 2) * 0.04;
+        addVoxel(x, y, z, mixRGB([210, 145, 155], [250, 215, 222], loop), [0, 0, 1], 1.1, 0.012);
+      }
+    }
+
+    function buildScene() {
+      voxels = [];
+      buildWrapperAndBow();
+      // Cụm hoa hồng sẫm/đỏ rượu ở giữa
+      buildRose(-0.14, 0.04, 0.04, 0.17, 1.3, [[95, 24, 44], [185, 58, 86], [242, 150, 172]]);
+      buildRose( 0.15, 0.05, 0.05, 0.16, 1.45, [[88, 22, 42], [175, 54, 82], [238, 145, 168]]);
+      buildRose( 0.00, 0.14, 0.10, 0.15, 1.6, [[105, 28, 48], [198, 68, 96], [248, 168, 188]]);
+      // Cụm hoa ly hồng sắc nét nổi bật phía trên
+      buildLily(-0.14, -0.24, 0.14, 1.18, 1.8, [225, 108, 154]);
+      buildLily( 0.18, -0.20, 0.15, 1.12, 1.95, [232, 118, 162]);
+      buildLily( 0.02, -0.09, 0.20, 0.96, 2.1, [218, 98, 146]);
+      buildLily(-0.30, -0.10, 0.09, 0.88, 2.25, [222, 112, 158]);
+      // Bụi sáng nền
+      for (let i = 0; i < 240; i++) {
+        const x = (hash3(i, 1, 2) - 0.5) * 1.6;
+        const y = (hash3(i, 3, 4) - 0.5) * 1.3;
+        const z = (hash3(i, 5, 6) - 0.5) * 0.8;
+        addVoxel(x, y, z, [170, 210, 255], [0, 0, 1], hash3(i, 7, 8) * 1.2, 0.007, 0.65);
+      }
+      voxels.sort((a, b) => a.z - b.z);
+    }
+
+    function drawButterfly(elapsed) {
+      const flap = Math.cos(elapsed * 8.5);
+      const bx = Math.sin(elapsed * 0.9) * 0.05 + 0.22;
+      const by = -0.34 + Math.sin(elapsed * 1.8) * 0.03;
+      const unit = Math.min(w, h) * (showCode ? 0.66 : 0.82);
+      const cx = w * 0.5 + bx * unit;
+      const cy = h * (showCode ? 0.36 : 0.5) + by * unit;
+      ctx.save();
+      ctx.translate(cx, cy);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side * Math.max(0.22, Math.abs(flap)), 1);
+        ctx.fillStyle = "#2b8cff";
+        ctx.beginPath();
+        ctx.ellipse(-10, -4, 15, 10, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#8fd3ff";
+        ctx.beginPath();
+        ctx.ellipse(-7, 6, 10, 6, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function highlightCode(raw) {
+      return raw
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/(#.*)/g, '<span class="cm">$1</span>')
+        .replace(/\b(for|in|def|return)\b/g, '<span class="kw">$1</span>')
+        .replace(/\b(np|mix|spread_order|compute_normal|build_lily_heads|emit_voxel|build_wrapper_and_bow|emit_ribbon_row)\b/g, '<span class="fn">$1</span>')
+        .replace(/\b(\d+(\.\d+)?)\b/g, '<span class="num">$1</span>');
+    }
+
+    function updateCode(elapsed) {
+      if (!showCode) return;
+      const chars = Math.min(CODE_TEXT.length, Math.floor(elapsed * 65));
+      if (chars === lastCodeChars) return;
+      lastCodeChars = chars;
+      const sub = CODE_TEXT.slice(0, chars);
+      codeBody.innerHTML = highlightCode(sub);
+      codeLn.textContent = "Ln " + (315 + sub.split("\n").length - 1);
+      codeBody.scrollTop = codeBody.scrollHeight;
+    }
+
+    function updateSignature(elapsed) {
+      const t = clamp01((elapsed - 2.6) / 1.8);
+      const len = 520;
+      sigText.style.strokeDashoffset = String(len * (1 - t));
+      const tl = clamp01((elapsed - 3.9) / 0.8);
+      sigLine.style.strokeDashoffset = String(300 * (1 - tl));
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth; h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function getCam(elapsed) {
+      let zoom = 1, tx = 0, ty = 0.04, rotY = Math.sin(elapsed * 0.35) * 0.16;
+      if (camMode === "auto" && elapsed > 4.5) {
+        const c = ((elapsed - 4.5) % 11) / 11;
+        if (c < 0.45) { const p = smoothstep(0, 0.25, c) * (1 - smoothstep(0.38, 0.45, c)); zoom = lerp(1, 1.75, p); ty = lerp(0.04, 0.24, p); }
+        else if (c < 0.85) { const p = smoothstep(0.45, 0.62, c) * (1 - smoothstep(0.78, 0.85, c)); zoom = lerp(1, 1.65, p); ty = lerp(0.04, -0.02, p); }
+      } else if (camMode === "lily") { zoom = 1.8; ty = 0.24; }
+      else if (camMode === "rose") { zoom = 1.75; ty = -0.02; }
+      return { zoom, tx, ty, rotY };
+    }
+
+    function render(now) {
+      const elapsed = (now - startTime) / 1000;
+      ctx.fillStyle = "#05070c";
+      ctx.fillRect(0, 0, w, h);
+
+      const cam = getCam(elapsed);
+      const centerY = showCode ? 0.36 : 0.5;
+      const unit = Math.min(w, h) * (showCode ? 0.68 : 0.84) * cam.zoom;
+      const cosY = Math.cos(cam.rotY), sinY = Math.sin(cam.rotY);
+
+      for (let i = 0; i < voxels.length; i++) {
+        const v = voxels[i];
+        const t = smoothstep(v.delay, v.delay + 0.35, elapsed);
+        if (t <= 0) continue;
+        const rx = v.x * cosY - v.z * sinY;
+        const rz = v.x * sinY + v.z * cosY;
+        const persp = 1.6 / (1.6 - rz * 0.65);
+        const sx = w * 0.5 + (rx + cam.tx) * unit * persp;
+        const sy = h * centerY + (v.y + cam.ty) * unit * persp;
+        const s = Math.max(2.2, v.size * unit * persp * t);
+        if (sx < -16 || sx > w + 16 || sy < -16 || sy > h + 16) continue;
+        ctx.fillStyle = `rgb(${v.col[0]},${v.col[1]},${v.col[2]})`;
+        ctx.fillRect(sx - s * 0.5, sy - s * 0.5, s * 1.08, s * 1.08);
+      }
+
+      drawButterfly(elapsed);
+      updateSignature(elapsed);
+      updateCode(elapsed);
+      requestAnimationFrame(render);
+    }
+
+    const setCam = (m, id) => {
+      camMode = m;
+      ["btnAuto", "btnFull", "btnLily", "btnRose"].forEach(k => document.getElementById(k).classList.toggle("active", k === id));
+    };
+    btnAuto.onclick = () => setCam("auto", "btnAuto");
+    btnFull.onclick = () => setCam("full", "btnFull");
+    btnLily.onclick = () => setCam("lily", "btnLily");
+    btnRose.onclick = () => setCam("rose", "btnRose");
+    btnCode.onclick = () => {
+      showCode = !showCode;
+      codePanel.classList.toggle("hidden", !showCode);
+      sigWrap.classList.toggle("lowered", !showCode);
+      btnCode.textContent = showCode ? "Code: Bật" : "Code: Tắt";
+      btnCode.classList.toggle("active", showCode);
+    };
+    btnReplay.onclick = () => { startTime = performance.now(); lastCodeChars = -1; };
+
+    resize();
+    buildScene();
+    requestAnimationFrame(render);
+    window.addEventListener("resize", resize);
+  </script>
+</body>
+</html>
