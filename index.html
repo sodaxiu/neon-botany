@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bó Hoa Pixel & Bướm (HTML Canvas)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #131c29 0%, #090e16 62%, #05080d 100%);
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    .hud button {
+      background: rgba(18, 28, 42, 0.72);
+      color: #d9f2ff;
+      border: 1px solid rgba(130, 210, 255, 0.28);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font: 500 12px/1 system-ui, -apple-system, sans-serif;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .hud button.active {
+      background: rgba(65, 165, 225, 0.35);
+      border-color: rgba(155, 232, 255, 0.75);
+      color: #ffffff;
+    }
+    .caption {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(220, 238, 255, 0.72);
+      font: 500 13px/1.4 system-ui, -apple-system, sans-serif;
+      pointer-events: none;
+      text-align: center;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <button id="btnFull" class="active">Toàn cảnh</button>
+    <button id="btnRose">Zoom Hoa Hồng</button>
+    <button id="btnLily">Zoom Hoa Ly</button>
+    <button id="btnReplay">Phát lại</button>
+  </div>
+  <canvas id="canvas"></canvas>
+  <div class="caption">Chạm vào màn hình để đổi góc nhìn • Bó hoa mosaic HTML5 Canvas</div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const PALETTE = {
+      paperDark: ["#1e2836", "#273447", "#18202c"],
+      paperLight: ["#495c75", "#5c7391", "#3b4c63"],
+      ribbon: ["#3d6fa8", "#5a93d4", "#2c5482"],
+      stem: ["#1f5c43", "#2d7d5c", "#164431"],
+      rose: ["#9e1f3b", "#c92a4e", "#e6486b", "#ff7a96"],
+      lily: ["#dceeff", "#b7dcff", "#8ec5ff", "#ffffff"],
+      butterfly: ["#1c7ed6", "#339af0", "#74c0fc", "#d0ebff"],
+      sparkle: ["#ffd43b", "#ffe066", "#a5f3fc", "#ffffff"]
+    };
+
+    let width = 0, height = 0, dpr = 1;
+    let startTime = performance.now();
+    let cameraMode = "full";
+    let points = [];
+
+    function seededRandom(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function pick(arr, rand) {
+      return arr[Math.floor(rand() * arr.length)];
+    }
+
+    function buildScenePoints() {
+      const rand = seededRandom(20270102);
+      const pts = [];
+      const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+      for (let i = 0; i < 420; i++) {
+        const t = i / 420;
+        const side = i % 2 === 0 ? -1 : 1;
+        const x = side * (0.06 + t * 0.44 + (rand() - 0.5) * 0.04);
+        const y = 0.62 - t * 0.42 + Math.abs(x) * 0.25 + (rand() - 0.5) * 0.03;
+        const isEdge = rand() < 0.24;
+        pts.push({
+          group: "paper",
+          x, y,
+          size: isEdge ? 7 : 9,
+          color: isEdge ? pick(PALETTE.paperLight, rand) : pick(PALETTE.paperDark, rand),
+          delay: 0.05 + t * 0.35
+        });
+      }
+
+      for (let i = 0; i < 95; i++) {
+        const a = (i / 95) * Math.PI * 2;
+        const r = 0.05 + 0.08 * Math.abs(Math.sin(a * 2));
+        const x = Math.cos(a) * r * 1.6;
+        const y = 0.53 + Math.sin(a) * r * 0.65;
+        pts.push({
+          group: "ribbon",
+          x, y,
+          size: 7,
+          color: pick(PALETTE.ribbon, rand),
+          delay: 0.28 + (i / 95) * 0.22
+        });
+      }
+
+      const stemTips = [-0.26, -0.14, 0, 0.14, 0.26];
+      stemTips.forEach((tipX, idx) => {
+        for (let i = 0; i < 36; i++) {
+          const u = i / 36;
+          const x = tipX * u + (rand() - 0.5) * 0.025;
+          const y = 0.48 - u * 0.52 + (rand() - 0.5) * 0.02;
+          pts.push({
+            group: "stem",
+            x, y,
+            size: 6,
+            color: pick(PALETTE.stem, rand),
+            delay: 0.15 + idx * 0.04 + u * 0.25
+          });
+        }
+      });
+
+      const roseCenters = [
+        { cx: -0.17, cy: -0.04, rad: 0.14, delay: 0.45 },
+        { cx:  0.18, cy: -0.02, rad: 0.13, delay: 0.52 },
+        { cx:  0.00, cy:  0.08, rad: 0.12, delay: 0.58 }
+      ];
+      roseCenters.forEach((rc, rIdx) => {
+        const count = 170;
+        for (let i = 0; i < count; i++) {
+          const frac = i / count;
+          const angle = i * GOLDEN;
+          const spiral = Math.sqrt(frac) * rc.rad;
+          const petalWave = 1 + 0.22 * Math.cos(angle * 5 + rIdx);
+          const x = rc.cx + Math.cos(angle) * spiral * petalWave;
+          const y = rc.cy + Math.sin(angle) * spiral * petalWave * 0.85;
+          const toneIdx = Math.min(
+            PALETTE.rose.length - 1,
+            Math.floor(smoothstep(0, 1, frac) * PALETTE.rose.length)
+          );
+          pts.push({
+            group: "rose",
+            x, y,
+            size: 6.5,
+            color: PALETTE.rose[toneIdx],
+            delay: rc.delay + frac * 0.35
+          });
+        }
+      });
+
+      const lilyCenters = [
+        { cx: -0.04, cy: -0.27, scale: 1.05, delay: 0.65 },
+        { cx:  0.23, cy: -0.22, scale: 0.85, delay: 0.72 }
+      ];
+      lilyCenters.forEach((lc) => {
+        for (let p = 0; p < 6; p++) {
+          const baseAngle = (p / 6) * Math.PI * 2 - Math.PI / 2;
+          for (let k = 0; k < 26; k++) {
+            const t = k / 26;
+            const spread = (rand() - 0.5) * (0.28 * (1 - t * 0.45));
+            const dist = (0.02 + t * 0.16) * lc.scale;
+            const x = lc.cx + Math.cos(baseAngle + spread) * dist;
+            const y = lc.cy + Math.sin(baseAngle + spread) * dist * 0.88;
+            const c = k > 20 ? "#fff3bf" : pick(PALETTE.lily, rand);
+            pts.push({
+              group: "lily",
+              x, y,
+              size: 6,
+              color: c,
+              delay: lc.delay + t * 0.3
+            });
+          }
+        }
+      });
+
+      const butterflies = [
+        { cx: -0.34, cy: -0.32, s: 0.95, delay: 1.05, phase: 0.0 },
+        { cx:  0.38, cy: -0.14, s: 0.72, delay: 1.20, phase: 2.1 }
+      ];
+      butterflies.forEach((b) => {
+        for (let i = 0; i < 64; i++) {
+          const wingSide = i % 2 === 0 ? -1 : 1;
+          const t = (i / 64) * Math.PI * 2;
+          const wx = wingSide * (0.015 + Math.abs(Math.sin(t)) * 0.075) * b.s;
+          const wy = Math.cos(t) * 0.055 * b.s;
+          pts.push({
+            group: "butterfly",
+            x: b.cx,
+            y: b.cy,
+            wx,
+            wy,
+            phase: b.phase,
+            size: 5.5,
+            color: pick(PALETTE.butterfly, rand),
+            delay: b.delay + (i / 64) * 0.25
+          });
+        }
+      });
+
+      for (let i = 0; i < 85; i++) {
+        pts.push({
+          group: "sparkle",
+          x: (rand() - 0.5) * 1.1,
+          y: (rand() - 0.5) * 1.1,
+          size: 4 + rand() * 3.5,
+          color: pick(PALETTE.sparkle, rand),
+          phase: rand() * Math.PI * 2,
+          delay: 0.3 + rand() * 1.1
+        });
+      }
+
+      points = pts;
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function setCamera(mode) {
+      cameraMode = mode;
+      document.querySelectorAll("#btnFull, #btnRose, #btnLily").forEach((btn) => {
+        btn.classList.remove("active");
+      });
+      if (mode === "full") document.getElementById("btnFull").classList.add("active");
+      if (mode === "rose") document.getElementById("btnRose").classList.add("active");
+      if (mode === "lily") document.getElementById("btnLily").classList.add("active");
+    }
+
+    function render(now) {
+      const elapsed = (now - startTime) / 1000;
+      ctx.clearRect(0, 0, width, height);
+
+      let targetScale = 1;
+      let targetOffsetX = 0;
+      let targetOffsetY = 0;
+
+      if (cameraMode === "rose") {
+        targetScale = 2.05;
+        targetOffsetX = 0.08;
+        targetOffsetY = -0.02;
+      } else if (cameraMode === "lily") {
+        targetScale = 2.15;
+        targetOffsetX = -0.08;
+        targetOffsetY = 0.25;
+      }
+
+      const camT = smoothstep(0, 1.2, elapsed);
+      const scale = 1 + (targetScale - 1) * camT;
+      const baseUnit = Math.min(width, height) * 0.86;
+      const cx = width * 0.5 + targetOffsetX * baseUnit * camT;
+      const cy = height * 0.52 + targetOffsetY * baseUnit * camT;
+
+      const blockSnap = 3;
+
+      for (const p of points) {
+        const appear = smoothstep(p.delay, p.delay + 0.35, elapsed);
+        if (appear <= 0) continue;
+
+        let px = p.x;
+        let py = p.y;
+
+        if (p.group === "butterfly") {
+          const flap = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 7.5 + p.phase));
+          const hoverY = Math.sin(elapsed * 2.1 + p.phase) * 0.025;
+          const hoverX = Math.cos(elapsed * 1.4 + p.phase) * 0.02;
+          px = p.x + hoverX + p.wx * flap;
+          py = p.y + hoverY + p.wy;
+        } else if (p.group === "sparkle") {
+          py = p.y - ((elapsed * 0.08 + p.phase) % 0.45) + 0.2;
+          px = p.x + Math.sin(elapsed * 1.5 + p.phase) * 0.03;
+        }
+
+        const screenX = cx + px * baseUnit * scale;
+        const screenY = cy + py * baseUnit * scale;
+        const s = Math.max(2.5, p.size * scale * appear);
+
+        const rx = Math.round(screenX / blockSnap) * blockSnap;
+        const ry = Math.round(screenY / blockSnap) * blockSnap;
+
+        let alpha = appear;
+        if (p.group === "sparkle") {
+          alpha *= 0.35 + 0.65 * Math.abs(Math.sin(elapsed * 3.2 + p.phase));
+        }
+
+        ctx.globalAlpha = Math.min(1, alpha);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(rx - s * 0.5, ry - s * 0.5, s, s);
+      }
+
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(render);
+    }
+
+    document.getElementById("btnFull").addEventListener("click", (e) => { e.stopPropagation(); setCamera("full"); });
+    document.getElementById("btnRose").addEventListener("click", (e) => { e.stopPropagation(); setCamera("rose"); });
+    document.getElementById("btnLily").addEventListener("click", (e) => { e.stopPropagation(); setCamera("lily"); });
+    document.getElementById("btnReplay").addEventListener("click", (e) => {
+      e.stopPropagation();
+      startTime = performance.now();
+    });
+
+    canvas.addEventListener("click", () => {
+      const order = ["full", "rose", "lily"];
+      const next = order[(order.indexOf(cameraMode) + 1) % order.length];
+      setCamera(next);
+    });
+
+    window.addEventListener("resize", resize);
+    buildScenePoints();
+    resize();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
