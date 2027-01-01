@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Botany — Procedural 3D Mosaic</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06090f;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      width: calc(100% - 16px);
+      max-width: 600px;
+      z-index: 20;
+    }
+    .hud button {
+      background: rgba(12, 19, 31, 0.82);
+      color: #d6ecff;
+      border: 1px solid rgba(110, 195, 255, 0.28);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .hud button.active {
+      background: rgba(45, 145, 220, 0.36);
+      border-color: rgba(155, 232, 255, 0.88);
+      color: #fff;
+    }
+
+    .code-panel {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      width: min(640px, calc(100% - 20px));
+      height: min(29vh, 200px);
+      background: rgba(6, 10, 18, 0.85);
+      border: 1px solid rgba(110, 195, 255, 0.24);
+      border-radius: 12px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 15;
+    }
+    .code-panel.hidden { display: none; }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: rgba(14, 22, 36, 0.92);
+      border-bottom: 1px solid rgba(110, 195, 255, 0.16);
+      font-size: 10.5px;
+      color: rgba(190, 225, 255, 0.85);
+      flex-shrink: 0;
+    }
+    .code-dots { display: flex; gap: 5px; }
+    .code-dots span { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot-r { background: #ff5f56; }
+    .dot-y { background: #ffbd2e; }
+    .dot-g { background: #27c93f; }
+    .code-body {
+      flex: 1;
+      padding: 10px 12px;
+      overflow-y: auto;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #c9e2ff;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .tok-kw { color: #ff7b72; }
+    .tok-fn { color: #d2a8ff; }
+    .tok-num { color: #79c0ff; }
+    .tok-cm { color: #6e7681; font-style: italic; }
+    .cursor {
+      display: inline-block;
+      width: 7px;
+      height: 12px;
+      background: #79c0ff;
+      vertical-align: middle;
+      margin-left: 2px;
+      animation: blink 0.9s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .status {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(185, 225, 255, 0.68);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+      z-index: 10;
+      white-space: nowrap;
+    }
+    .sig-wrap {
+      position: fixed;
+      right: 14px;
+      bottom: calc(min(29vh, 200px) + 18px);
+      width: min(195px, 44vw);
+      height: 52px;
+      pointer-events: none;
+      z-index: 10;
+      filter: drop-shadow(0 0 8px rgba(135, 225, 255, 0.45));
+      transition: bottom 0.25s ease;
+    }
+    .sig-wrap.lowered { bottom: 12px; }
+    .sig-svg { width: 100%; height: 100%; overflow: visible; }
+    .sig-path {
+      fill: none; stroke: #e6f6ff; stroke-width: 2.3;
+      stroke-linecap: round; stroke-linejoin: round;
+      stroke-dasharray: 1000; stroke-dashoffset: 1000;
+    }
+    .sig-text {
+      font-family: "Brush Script MT", "Segoe Script", "Apple Chancery", cursive;
+      font-size: 27px; font-style: italic; fill: none; stroke: #dff3ff;
+      stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round;
+      stroke-dasharray: 520; stroke-dashoffset: 520;
+    }
+    .sig-pen { opacity: 0; transition: opacity 0.25s ease; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <button id="btnAuto" class="active">Auto Zoom</button>
+    <button id="btnFull">Toàn cảnh</button>
+    <button id="btnRose">Hoa hồng</button>
+    <button id="btnLily">Hoa ly</button>
+    <button id="btnDaisy">Cúc neon</button>
+    <button id="btnStyle">Kiểu: Block</button>
+    <button id="btnCode" class="active">Code: Bật</button>
+    <button id="btnReplay">Phát lại</button>
+  </div>
+
+  <div class="status" id="statusText">LAYER 1/5: DUST &amp; FIELD</div>
+  <canvas id="scene"></canvas>
+
+  <div class="sig-wrap" id="sigWrap" aria-hidden="true">
+    <svg class="sig-svg" viewBox="0 0 260 72">
+      <defs>
+        <radialGradient id="penGlow">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+          <stop offset="45%" stop-color="#8ce8ff" stop-opacity="0.85" />
+          <stop offset="100%" stop-color="#339af0" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <path id="sigFlourish" class="sig-path" d="M 18 58 C 78 52, 165 49, 244 55" />
+      <text id="sigName" class="sig-text" x="22" y="42">Trần Văn Quang</text>
+      <circle id="sigPen" class="sig-pen" cx="22" cy="42" r="7" fill="url(#penGlow)" />
+    </svg>
+  </div>
+
+  <div class="code-panel" id="codePanel">
+    <div class="code-header">
+      <div class="code-dots">
+        <span class="dot-r"></span><span class="dot-y"></span><span class="dot-g"></span>
+      </div>
+      <span>neon_botany_v2.js — 11 blooms + calyx + butterflies</span>
+      <span id="codeLineInfo">Ln 1</span>
+    </div>
+    <div class="code-body" id="codeBody"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const statusText = document.getElementById("statusText");
+    const codePanel = document.getElementById("codePanel");
+    const codeBody = document.getElementById("codeBody");
+    const codeLineInfo = document.getElementById("codeLineInfo");
+    const sigWrap = document.getElementById("sigWrap");
+
+    const sigName = document.getElementById("sigName");
+    const sigFlourish = document.getElementById("sigFlourish");
+    const sigPen = document.getElementById("sigPen");
+
+    const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+    const ASCII_CHARS = ["·", "░", "▒", "▓", "█"];
+
+    const CODE_SNIPPET = `// Neon Botany v2 — Dense Procedural Bouquet
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+function buildRosePoints(cx, cy, cz, radius, count, palette) {
+  // Xoắn ốc Fibonacci + gân cánh + đài hoa phía sau
+  for (let i = 0; i < count; i++) {
+    const frac = i / Math.max(1, count - 1);
+    const theta = i * GOLDEN * 1.02;
+    const lobe = 1 + 0.18 * Math.cos(theta * 5 + frac * 7.2);
+    const vein = 0.85 + 0.15 * Math.cos(theta * 15);
+    const curl = Math.pow(frac, 1.35) * radius * 0.62;
+    pts.push({ x: cx + Math.cos(theta) * Math.sqrt(frac) * radius * lobe, z: cz - curl });
+  }
+}
+
+function buildDaisyPoints(cx, cy, cz, radius, petals, accent) {
+  // Cánh cúc 2 lớp + nhụy vàng phát sáng
+  for (let p = 0; p < petals; p++) {
+    const angle = (p / petals) * Math.PI * 2;
+    const arch = Math.sin(u * Math.PI) * 0.05;
+  }
+}
+
+function buildBudPoints(cx, cy, cz, scale, col) {
+  // Nụ hoa khép nhẹ + lá đài ôm sát
+  const tuck = Math.pow(1 - Math.abs(v), 1.4);
+}
+
+// Z-sort + phối cảnh 3D + 3 bướm đập cánh
+projected.sort((a, b) => a.rz - b.rz);`;
+
+    let w = 0, h = 0, dpr = 1;
+    let startTime = performance.now();
+    let camMode = "auto";
+    let renderStyle = "block";
+    let showCode = true;
+    let scenePoints = [];
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function highlightSyntax(raw) {
+      let s = escapeHtml(raw);
+      s = s.replace(/(\/\/[^\n]*)/g, '<span class="tok-cm">$1</span>');
+      s = s.replace(/\b(const|let|function|for|return|if|else)\b/g, '<span class="tok-kw">$1</span>');
+      s = s.replace(/\b(Math|buildRosePoints|buildDaisyPoints|buildBudPoints)\b/g, '<span class="tok-fn">$1</span>');
+      s = s.replace(/\b(\d+(\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+      return s;
+    }
+
+    let lastTypedCount = -1;
+    function updateCodeTyping(elapsed) {
+      if (!showCode) return;
+      const typed = Math.min(CODE_SNIPPET.length, Math.floor(elapsed * 56));
+      if (typed === lastTypedCount) return;
+      lastTypedCount = typed;
+      const slice = CODE_SNIPPET.slice(0, typed);
+      codeBody.innerHTML = highlightSyntax(slice) + '<span class="cursor"></span>';
+      codeLineInfo.textContent = "Ln " + slice.split("\n").length;
+      codeBody.scrollTop = codeBody.scrollHeight;
+    }
+
+    function initSignatureMetrics() {
+      try {
+        const nameLen = sigName.getTotalLength ? sigName.getTotalLength() : 520;
+        sigName.style.strokeDasharray = String(nameLen);
+        sigName.style.strokeDashoffset = String(nameLen);
+      } catch (_) {}
+      try {
+        const fLen = sigFlourish.getTotalLength();
+        sigFlourish.style.strokeDasharray = String(fLen);
+        sigFlourish.style.strokeDashoffset = String(fLen);
+      } catch (_) {}
+    }
+
+    function updateSignature(elapsed) {
+      const signStart = 3.4, nameDur = 2.0, flourishDur = 0.65;
+      let nameLen = 520, fLen = 240;
+      try { nameLen = sigName.getTotalLength() || 520; } catch (_) {}
+      try { fLen = sigFlourish.getTotalLength() || 240; } catch (_) {}
+      if (elapsed < signStart) {
+        sigName.style.strokeDashoffset = String(nameLen);
+        sigFlourish.style.strokeDashoffset = String(fLen);
+        sigPen.style.opacity = "0";
+        return;
+      }
+      const tName = clamp01((elapsed - signStart) / nameDur);
+      const easeName = 1 - Math.pow(1 - tName, 2.2);
+      sigName.style.strokeDashoffset = String(nameLen * (1 - easeName));
+      const tFlourish = clamp01((elapsed - (signStart + nameDur * 0.85)) / flourishDur);
+      const easeFlourish = 1 - Math.pow(1 - tFlourish, 2);
+      sigFlourish.style.strokeDashoffset = String(fLen * (1 - easeFlourish));
+      if (tName < 1) {
+        const pt = sigName.getPointAtLength ? sigName.getPointAtLength(nameLen * easeName) : { x: 22 + 210 * easeName, y: 42 };
+        sigPen.setAttribute("cx", pt.x.toFixed(1)); sigPen.setAttribute("cy", pt.y.toFixed(1));
+        sigPen.style.opacity = "1";
+      } else if (tFlourish < 1) {
+        const pt = sigFlourish.getPointAtLength(fLen * easeFlourish);
+        sigPen.setAttribute("cx", pt.x.toFixed(1)); sigPen.setAttribute("cy", pt.y.toFixed(1));
+        sigPen.style.opacity = String(1 - tFlourish * 0.7);
+      } else {
+        sigPen.style.opacity = "0";
+      }
+    }
+
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+    function smoothstep(e0, e1, x) { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function lerpColor(c1, c2, t) {
+      t = clamp01(t);
+      return [Math.round(lerp(c1[0], c2[0], t)), Math.round(lerp(c1[1], c2[1], t)), Math.round(lerp(c1[2], c2[2], t))];
+    }
+    function rgbStr(c, a = 1) { return `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`; }
+
+    function makeRng(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    }
+    function spreadOrder(n) {
+      const arr = Array.from({ length: n }, (_, i) => i);
+      const scored = arr.map((i) => ({ i, k: (i * 0.6180339887498949) % 1 }));
+      scored.sort((a, b) => a.k - b.k);
+      return scored.map((o) => o.i);
+    }
+
+    function buildRosePoints(cx, cy, cz, radius, count, rng, layerDelay, palette) {
+      const pts = [];
+      const order = spreadOrder(count);
+      const [coreCol, midCol, edgeCol] = palette;
+      for (let idx = 0; idx < count; idx++) {
+        const i = order[idx];
+        const frac = i / Math.max(1, count - 1);
+        const theta = i * GOLDEN * 1.02;
+        const spiralR = Math.sqrt(frac) * radius;
+        const lobe = 1 + 0.18 * Math.cos(theta * 5.0 + frac * 7.2);
+        const vein = 0.84 + 0.16 * Math.cos(theta * 15.0);
+        const curl = Math.pow(frac, 1.35) * radius * 0.62;
+        const lx = Math.cos(theta) * spiralR * lobe;
+        const ly = Math.sin(theta) * spiralR * lobe * 0.86;
+        const lz = -curl + 0.17 * radius * Math.sin(theta * 5.0 + frac * 4.5);
+        const pitch = 0.28;
+        const ry = ly * Math.cos(pitch) - lz * Math.sin(pitch);
+        const rz = ly * Math.sin(pitch) + lz * Math.cos(pitch);
+        const shade = clamp01((0.28 + 0.72 * (1 - frac) + 0.18 * Math.sin(theta)) * vein);
+        const col = frac < 0.42 ? lerpColor(coreCol, midCol, frac / 0.42) : lerpColor(midCol, edgeCol, (frac - 0.42) / 0.58);
+        pts.push({
+          x: cx + lx, y: cy + ry, z: cz + rz,
+          size: 2.9 + (1 - frac) * 1.4, col, lum: shade, layer: "rose",
+          delay: layerDelay + (idx / count) * 1.3,
+          charIdx: Math.min(4, Math.floor(shade * 4.99)), phase: rng() * Math.PI * 2
+        });
+      }
+      // Đài hoa xanh ngọc phía sau
+      for (let s = 0; s < 5; s++) {
+        const a = (s / 5) * Math.PI * 2;
+        for (let k = 0; k < 18; k++) {
+          const u = k / 17;
+          pts.push({
+            x: cx + Math.cos(a) * radius * (0.45 + u * 0.65),
+            y: cy + Math.sin(a) * radius * (0.45 + u * 0.65) + u * 0.05,
+            z: cz - radius * 0.72 - u * 0.04,
+            size: 2.5, col: lerpColor([18, 95, 72], [88, 224, 178], u),
+            lum: 0.65, layer: "rose", delay: layerDelay + 0.35 + u * 0.4,
+            charIdx: 2, phase: rng() * Math.PI * 2
+          });
+        }
+      }
+      return pts;
+    }
+
+    function buildLilyPoints(cx, cy, cz, scale, rng, layerDelay, baseCol) {
+      const pts = [];
+      const petals = 6, samplesPerPetal = 220, total = petals * samplesPerPetal;
+      const order = spreadOrder(total);
+      const midCol = [212, 240, 255], tipCol = [255, 255, 255];
+      let k = 0;
+      for (let p = 0; p < petals; p++) {
+        const baseA = (p / petals) * Math.PI * 2 - Math.PI / 2;
+        for (let s = 0; s < samplesPerPetal; s++) {
+          const u = s / (samplesPerPetal - 1), v = (rng() - 0.5) * 2;
+          const widthProfile = Math.sin(Math.pow(u, 0.72) * Math.PI) * 0.29 * scale;
+          const length = u * 0.98 * scale;
+          const bendZ = Math.sin(u * Math.PI * 0.92) * 0.28 * scale - u * u * 0.13 * scale;
+          const vein = 1 - Math.abs(v) * 0.18 + Math.cos(v * Math.PI * 3) * 0.06;
+          const px = length, py = v * widthProfile;
+          const rx = px * Math.cos(baseA) - py * Math.sin(baseA);
+          const ry = (px * Math.sin(baseA) + py * Math.cos(baseA)) * 0.9;
+          const col = u < 0.45 ? lerpColor(baseCol, midCol, u / 0.45) : lerpColor(midCol, tipCol, (u - 0.45) / 0.55);
+          const lum = clamp01((0.45 + 0.5 * u) * vein);
+          pts.push({
+            x: cx + rx, y: cy + ry, z: cz + bendZ,
+            size: 3.0 + (1 - Math.abs(v)) * 1.1, col, lum, layer: "lily",
+            delay: layerDelay + (order[k++] / total) * 1.25,
+            charIdx: Math.min(4, Math.floor(lum * 4.99)), phase: rng() * Math.PI * 2
+          });
+        }
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.25;
+        for (let t = 0; t < 26; t++) {
+          const u = t / 25, d = u * 0.38 * scale, isPollen = u > 0.8;
+          pts.push({
+            x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d * 0.85,
+            z: cz + 0.16 * scale + Math.sin(u * Math.PI) * 0.14 * scale,
+            size: isPollen ? 4.6 : 2.3,
+            col: isPollen ? [255, 222, 85] : [225, 245, 255],
+            lum: isPollen ? 1 : 0.72, layer: "lily",
+            delay: layerDelay + 0.7 + u * 0.45, charIdx: isPollen ? 4 : 2, phase: rng() * Math.PI * 2
+          });
+        }
+      }
+      return pts;
+    }
+
+    function buildDaisyPoints(cx, cy, cz, radius, petals, rng, delay, petalCol, centerCol) {
+      const pts = [];
+      for (let p = 0; p < petals; p++) {
+        const baseA = (p / petals) * Math.PI * 2;
+        for (let s = 0; s < 38; s++) {
+          const u = s / 37;
+          const dist = radius * (0.28 + u * 0.72);
+          const wid = Math.sin(u * Math.PI) * radius * 0.16;
+          const v = (rng() - 0.5) * wid;
+          const arch = Math.sin(u * Math.PI) * 0.045;
+          pts.push({
+            x: cx + Math.cos(baseA) * dist - Math.sin(baseA) * v,
+            y: cy + (Math.sin(baseA) * dist + Math.cos(baseA) * v) * 0.88,
+            z: cz + arch,
+            size: 2.7 + (1 - u) * 0.9,
+            col: lerpColor(petalCol, [255, 255, 255], u * 0.55),
+            lum: 0.75 + u * 0.25, layer: "daisy",
+            delay: delay + u * 0.4, charIdx: 3, phase: rng() * Math.PI * 2
+          });
+        }
+      }
+      for (let i = 0; i < 65; i++) {
+        const frac = i / 64, a = i * GOLDEN;
+        const r = Math.sqrt(frac) * radius * 0.32;
+        pts.push({
+          x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.88,
+          z: cz + 0.05 + (1 - frac) * 0.03,
+          size: 2.8, col: lerpColor([255, 165, 30], centerCol, frac),
+          lum: 1, layer: "daisy", delay: delay + 0.25, charIdx: 4, phase: rng() * Math.PI * 2
+        });
+      }
+      return pts;
+    }
+
+    function buildBudPoints(cx, cy, cz, scale, rng, delay, col) {
+      const pts = [];
+      for (let i = 0; i < 160; i++) {
+        const u = rng(), v = (rng() - 0.5) * 2;
+        const r = Math.sin(u * Math.PI) * 0.075 * scale * (1 - Math.abs(v) * 0.25);
+        const a = v * Math.PI;
+        pts.push({
+          x: cx + Math.cos(a) * r,
+          y: cy - (u - 0.5) * 0.18 * scale,
+          z: cz + Math.sin(a) * r,
+          size: 2.7, col: lerpColor(col, [255, 230, 240], u * 0.45),
+          lum: 0.75, layer: "bud", delay: delay + u * 0.45, charIdx: 3, phase: rng() * Math.PI * 2
+        });
+      }
+      return pts;
+    }
+
+    function buildWrapperPoints(rng) {
+      const pts = [];
+      const PAPER_DARK = [22, 34, 52], PAPER_LIGHT = [98, 134, 178], count = 2300;
+      const order = spreadOrder(count);
+      for (let idx = 0; idx < count; idx++) {
+        const side = idx % 2 === 0 ? -1 : 1, hNorm = Math.pow(rng(), 0.72);
+        const halfW = lerp(0.11, 0.59, hNorm), across = side * (rng() * halfW);
+        const fold = Math.sin(across * 18.0) * 0.05;
+        const edgeHighlight = clamp01(Math.abs(across) / halfW);
+        const col = lerpColor(PAPER_DARK, PAPER_LIGHT, smoothstep(0.4, 1.0, edgeHighlight) * 0.92 + fold * 4.5);
+        const lum = clamp01(0.24 + edgeHighlight * 0.58);
+        pts.push({
+          x: across, y: lerp(0.64, -0.06, hNorm) + Math.abs(across) * 0.14,
+          z: -0.22 + fold + (1 - hNorm) * 0.08 + (rng() - 0.5) * 0.04,
+          size: 3.6 + (1 - edgeHighlight) * 1.1, col, lum, layer: "wrapper",
+          delay: 0.45 + (idx / count) * 1.25, charIdx: Math.min(4, Math.floor(lum * 4.99)), phase: rng() * Math.PI * 2
+        });
+      }
+      const ribbonA = [42, 128, 224], ribbonB = [152, 228, 255];
+      for (let i = 0; i < 480; i++) {
+        const t = (i / 480) * Math.PI * 2, loop = Math.sin(t * 2);
+        pts.push({
+          x: Math.cos(t) * (0.04 + 0.17 * Math.abs(loop)), y: 0.45 + Math.sin(t) * 0.06,
+          z: 0.19 + Math.cos(t * 2) * 0.05, size: 3.4,
+          col: lerpColor(ribbonA, ribbonB, clamp01(0.45 + 0.55 * Math.cos(t))),
+          lum: 0.82, layer: "wrapper", delay: 0.95 + (i / 480) * 0.65, charIdx: 3, phase: rng() * Math.PI * 2
+        });
+      }
+      return pts;
+    }
+
+    function buildStemsAndLeaves(rng) {
+      const pts = [];
+      const stemTips = [-0.34, -0.20, -0.07, 0.06, 0.19, 0.33];
+      stemTips.forEach((tx, idx) => {
+        for (let s = 0; s < 80; s++) {
+          const u = s / 79;
+          pts.push({
+            x: tx * u * 0.92 + Math.sin(u * Math.PI) * (idx % 2 === 0 ? -0.03 : 0.03),
+            y: lerp(0.58, -0.26, u), z: -0.09 + u * 0.07, size: 3.0,
+            col: lerpColor([16, 72, 54], [78, 198, 148], u),
+            lum: 0.5 + u * 0.3, layer: "stem",
+            delay: 0.8 + idx * 0.06 + u * 0.7, charIdx: 2, phase: rng() * Math.PI * 2
+          });
+        }
+      });
+      const leaves = [
+        { bx: -0.15, by: 0.16, a: -0.95, len: 0.32 }, { bx: 0.15, by: 0.18, a: 0.96, len: 0.32 },
+        { bx: -0.22, by: 0.04, a: -0.62, len: 0.26 }, { bx: 0.22, by: 0.05, a: 0.64, len: 0.26 },
+        { bx: -0.06, by: -0.04, a: -1.15, len: 0.20 }, { bx: 0.09, by: -0.02, a: 1.18, len: 0.20 }
+      ];
+      leaves.forEach((lf, li) => {
+        for (let i = 0; i < 170; i++) {
+          const u = rng(), v = (rng() - 0.5) * 2, wid = Math.sin(u * Math.PI) * 0.075;
+          const px = u * lf.len, py = v * wid;
+          pts.push({
+            x: lf.bx + px * Math.cos(lf.a) - py * Math.sin(lf.a),
+            y: lf.by + px * Math.sin(lf.a) + py * Math.cos(lf.a),
+            z: 0.02 + Math.sin(u * Math.PI) * 0.06, size: 2.9,
+            col: lerpColor([20, 88, 64], [126, 236, 184], u * 0.75 + (1 - Math.abs(v)) * 0.25),
+            lum: 0.6 + u * 0.3, layer: "stem",
+            delay: 1.05 + li * 0.08 + u * 0.65, charIdx: 3, phase: rng() * Math.PI * 2
+          });
+        }
+      });
+      return pts;
+    }
+
+    function buildButterflyPoints(cx, cy, cz, scale, phaseOffset, rng, delay) {
+      const pts = [], count = 280, colInner = [220, 246, 255], colOuter = [38, 150, 245];
+      for (let i = 0; i < count; i++) {
+        const t = (i / count) * Math.PI * 2;
+        const r = (Math.exp(Math.cos(t)) - 2 * Math.cos(4 * t) - Math.pow(Math.sin(t / 12), 5)) * 0.032 * scale;
+        const fill = 0.25 + 0.75 * Math.sqrt(rng());
+        pts.push({
+          x: cx, y: cy, z: cz, wx: Math.sin(t) * r * fill, wy: -Math.cos(t) * r * fill,
+          phase: phaseOffset, size: 2.9, col: lerpColor(colInner, colOuter, fill),
+          lum: 0.88, layer: "butterfly", delay: delay + (i / count) * 0.75, charIdx: 4
+        });
+      }
+      return pts;
+    }
+
+    function buildDust(rng) {
+      const pts = [];
+      for (let i = 0; i < 320; i++) {
+        const gold = rng() < 0.42;
+        pts.push({
+          x: (rng() - 0.5) * 2.0, y: (rng() - 0.5) * 1.65, z: -0.68 + rng() * 1.3,
+          size: 1.7 + rng() * 2.4, col: gold ? [255, 226, 130] : [132, 225, 255],
+          lum: 0.55 + rng() * 0.45, layer: "dust", delay: rng() * 0.9, charIdx: gold ? 2 : 1, phase: rng() * Math.PI * 2
+        });
+      }
+      return pts;
+    }
+
+    function buildScene() {
+      const rng = makeRng(20270102);
+      const roseCrimson = [[255, 198, 214], [228, 52, 92], [108, 16, 40]];
+      const roseCoral = [[255, 214, 195], [245, 98, 128], [135, 24, 62]];
+      scenePoints = [
+        ...buildDust(rng),
+        ...buildWrapperPoints(rng),
+        ...buildStemsAndLeaves(rng),
+        // 3 hoa hồng lớn
+        ...buildRosePoints(-0.20, -0.02, 0.08, 0.165, 860, rng, 1.5, roseCrimson),
+        ...buildRosePoints( 0.21, -0.01, 0.06, 0.155, 820, rng, 1.7, roseCoral),
+        ...buildRosePoints( 0.00,  0.11, 0.15, 0.150, 780, rng, 1.85, roseCrimson),
+        // 3 hoa ly
+        ...buildLilyPoints(-0.08, -0.30, 0.18, 0.20, rng, 2.1, [92, 186, 255]),
+        ...buildLilyPoints( 0.24, -0.23, 0.12, 0.165, rng, 2.25, [120, 210, 255]),
+        ...buildLilyPoints(-0.34, -0.18, 0.10, 0.145, rng, 2.4, [155, 190, 255]),
+        // 3 cúc neon
+        ...buildDaisyPoints( 0.08, -0.15, 0.20, 0.115, 14, rng, 2.55, [175, 238, 255], [255, 224, 92]),
+        ...buildDaisyPoints(-0.26,  0.09, 0.18, 0.095, 12, rng, 2.65, [255, 186, 224], [255, 214, 72]),
+        ...buildDaisyPoints( 0.31,  0.08, 0.16, 0.090, 12, rng, 2.75, [150, 255, 226], [255, 228, 110]),
+        // 2 nụ hoa
+        ...buildBudPoints(-0.42, -0.04, 0.12, 0.9, rng, 2.85, [235, 92, 138]),
+        ...buildBudPoints( 0.43, -0.12, 0.10, 0.85, rng, 2.95, [110, 196, 255]),
+        // 3 bướm
+        ...buildButterflyPoints(-0.39, -0.35, 0.28, 1.02, 0.0, rng, 3.1),
+        ...buildButterflyPoints( 0.41, -0.14, 0.25, 0.82, 2.2, rng, 3.25),
+        ...buildButterflyPoints( 0.02, -0.45, 0.32, 0.68, 4.1, rng, 3.4)
+      ];
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth; h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function updateButtons() {
+      const ids = { auto: "btnAuto", full: "btnFull", rose: "btnRose", lily: "btnLily", daisy: "btnDaisy" };
+      Object.entries(ids).forEach(([k, id]) => document.getElementById(id).classList.toggle("active", camMode === k));
+    }
+
+    function getCameraState(elapsed) {
+      let tx = 0, ty = 0.03, zoom = 1.0, rotY = Math.sin(elapsed * 0.35) * 0.18;
+      if (camMode === "auto") {
+        if (elapsed < 4.5) {
+          statusText.textContent =
+            elapsed < 1.1 ? "LAYER 1/5: DUST & FIELD" :
+            elapsed < 2.0 ? "LAYER 2/5: WRAPPER & STEMS" :
+            elapsed < 2.9 ? "LAYER 3/5: ROSES & LILIES" :
+            elapsed < 3.7 ? "LAYER 4/5: DAISIES, BUDS & BUTTERFLIES" : "LAYER 5/5: FULL 11-BLOOM BOUQUET";
+        } else {
+          const cycle = ((elapsed - 4.5) % 12.0) / 12.0;
+          if (cycle < 0.33) {
+            const p = smoothstep(0.0, 0.2, cycle) * (1 - smoothstep(0.28, 0.33, cycle));
+            zoom = lerp(1.0, 1.9, p); tx = lerp(0, 0.08, p); ty = lerp(0.03, 0.28, p);
+            statusText.textContent = "CAMERA: ZOOM CẬN CỤM HOA LY";
+          } else if (cycle < 0.66) {
+            const c = cycle - 0.33;
+            const p = smoothstep(0.0, 0.18, c) * (1 - smoothstep(0.28, 0.33, c));
+            zoom = lerp(1.0, 1.95, p); tx = lerp(0, 0.12, p); ty = lerp(0.03, 0.02, p);
+            statusText.textContent = "CAMERA: ZOOM CẬN CỤM HOA HỒNG";
+          } else {
+            zoom = 1.0; statusText.textContent = "CAMERA: TOÀN CẢNH BÓ HOA 3D";
+          }
+        }
+      } else if (camMode === "rose") { zoom = 2.05; tx = 0.02; ty = -0.02; statusText.textContent = "CAMERA: ZOOM CẬN HOA HỒNG"; }
+      else if (camMode === "lily") { zoom = 2.05; tx = 0.07; ty = 0.28; statusText.textContent = "CAMERA: ZOOM CẬN HOA LY"; }
+      else if (camMode === "daisy") { zoom = 2.2; tx = -0.06; ty = 0.12; statusText.textContent = "CAMERA: ZOOM CẬN CÚC NEON"; }
+      else { zoom = 1.0; statusText.textContent = "CAMERA: TOÀN CẢNH"; }
+      return { tx, ty, zoom, rotY };
+    }
+
+    function render(now) {
+      const elapsed = (now - startTime) / 1000;
+      ctx.fillStyle = "#06090f";
+      ctx.fillRect(0, 0, w, h);
+
+      const cam = getCameraState(elapsed);
+      const centerOffsetY = showCode ? 0.38 : 0.52;
+      const unit = Math.min(w, h) * (showCode ? 0.72 : 0.88) * cam.zoom;
+      const cosY = Math.cos(cam.rotY), sinY = Math.sin(cam.rotY);
+      const projected = [];
+
+      for (let i = 0; i < scenePoints.length; i++) {
+        const p = scenePoints[i];
+        const t = smoothstep(p.delay, p.delay + 0.42, elapsed);
+        if (t <= 0) continue;
+
+        let x = p.x, y = p.y, z = p.z;
+        if (p.layer === "butterfly") {
+          const flap = 0.25 + 0.75 * Math.abs(Math.sin(elapsed * 7.5 + p.phase));
+          x = p.x + Math.cos(elapsed * 1.2 + p.phase) * 0.035 + p.wx * flap;
+          y = p.y + Math.sin(elapsed * 2.0 + p.phase) * 0.025 + p.wy;
+          z = p.z + Math.sin(elapsed * 2.4 + p.phase) * 0.03;
+        } else if (p.layer === "dust") {
+          y = ((p.y - elapsed * 0.035 + 0.825) % 1.65 + 1.65) % 1.65 - 0.825;
+          x = p.x + Math.sin(elapsed * 0.8 + p.phase) * 0.03;
+        }
+
+        const rx = x * cosY - z * sinY, rz = x * sinY + z * cosY;
+        const depth = 1.65 / (1.65 - rz * 0.75);
+        const sx = w * 0.5 + (rx + cam.tx) * unit * depth;
+        const sy = h * centerOffsetY + (y + cam.ty) * unit * depth;
+        const size = p.size * depth * (cam.zoom > 1.2 ? 1.15 : 1) * t;
+        if (sx < -20 || sx > w + 20 || sy < -20 || sy > h + 20) continue;
+
+        projected.push({
+          sx, sy, size, rz, col: p.col,
+          alpha: p.layer === "dust" ? t * (0.35 + 0.65 * Math.abs(Math.sin(elapsed * 2.5 + p.phase))) : t,
+          char: ASCII_CHARS[p.charIdx],
+          isAscii: renderStyle === "ascii" || (renderStyle === "mixed" && i % 3 === 0)
+        });
+      }
+
+      projected.sort((a, b) => a.rz - b.rz);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (let i = 0; i < projected.length; i++) {
+        const q = projected[i];
+        ctx.fillStyle = rgbStr(q.col, q.alpha);
+        if (q.isAscii) {
+          ctx.font = `bold ${Math.max(5, Math.round(q.size * 2.1))}px monospace`;
+          ctx.fillText(q.char, q.sx, q.sy);
+        } else {
+          const s = Math.max(1.8, q.size);
+          ctx.fillRect(q.sx - s * 0.5, q.sy - s * 0.5, s, s);
+        }
+      }
+
+      updateSignature(elapsed);
+      updateCodeTyping(elapsed);
+      requestAnimationFrame(render);
+    }
+
+    document.getElementById("btnAuto").addEventListener("click", (e) => { e.stopPropagation(); camMode = "auto"; updateButtons(); });
+    document.getElementById("btnFull").addEventListener("click", (e) => { e.stopPropagation(); camMode = "full"; updateButtons(); });
+    document.getElementById("btnRose").addEventListener("click", (e) => { e.stopPropagation(); camMode = "rose"; updateButtons(); });
+    document.getElementById("btnLily").addEventListener("click", (e) => { e.stopPropagation(); camMode = "lily"; updateButtons(); });
+    document.getElementById("btnDaisy").addEventListener("click", (e) => { e.stopPropagation(); camMode = "daisy"; updateButtons(); });
+    document.getElementById("btnStyle").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const order = ["block", "ascii", "mixed"];
+      const labels = { block: "Kiểu: Block", ascii: "Kiểu: ASCII", mixed: "Kiểu: Mixed" };
+      renderStyle = order[(order.indexOf(renderStyle) + 1) % order.length];
+      e.target.textContent = labels[renderStyle];
+    });
+    document.getElementById("btnCode").addEventListener("click", (e) => {
+      e.stopPropagation();
+      showCode = !showCode;
+      codePanel.classList.toggle("hidden", !showCode);
+      sigWrap.classList.toggle("lowered", !showCode);
+      e.target.textContent = showCode ? "Code: Bật" : "Code: Tắt";
+      e.target.classList.toggle("active", showCode);
+    });
+    document.getElementById("btnReplay").addEventListener("click", (e) => {
+      e.stopPropagation();
+      startTime = performance.now();
+      lastTypedCount = -1;
+      initSignatureMetrics();
+    });
+    canvas.addEventListener("click", () => {
+      const order = ["auto", "full", "rose", "lily", "daisy"];
+      camMode = order[(order.indexOf(camMode) + 1) % order.length];
+      updateButtons();
+    });
+
+    window.addEventListener("resize", resize);
+    buildScene();
+    resize();
+    initSignatureMetrics();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
